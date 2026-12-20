@@ -1,125 +1,62 @@
 <!doctype html>
 <html lang="ru">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Private Social Network</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#6357e9">
+  <title>Сфера · Личная социальная сеть</title>
+  <link rel="icon" href="/sphere.svg">
+  <link rel="stylesheet" href="/styles.css">
+  <script defer src="/icons.js"></script>
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main id="auth" class="auth-screen">
-    <section class="auth-card glass">
-      <div class="brand-badge">💬</div>
-      <h1>Личная социальная сеть</h1>
-      <p>Красивый Telegram‑style интерфейс для чатов, каналов, профилей и модерации.</p>
-      <label>Username<input id="username" placeholder="naprimer_alex" autocomplete="username" /></label>
-      <label>Имя<input id="displayName" placeholder="Алекс" /></label>
-      <label>Пароль<input id="password" type="password" placeholder="минимум 8 символов" autocomplete="current-password" /></label>
-      <div class="auth-actions">
-        <button onclick="register()">Создать аккаунт</button>
-        <button class="secondary" onclick="login()">Войти</button>
+  <main id="auth" hidden>
+    <section class="welcome">
+      <div class="brand"><i data-lucide="orbit"></i>Сфера</div>
+      <div class="intro">
+        <h1>Свои люди.<br>Общее место.</h1>
+        <p>Личная социальная сеть для друзей, семьи и команд.</p>
       </div>
-      <p id="authMsg" class="status-text"></p>
+      <div class="orbits" aria-hidden="true"><div></div><div></div><div></div></div>
+      <div class="sample" aria-hidden="true">
+        <span>Сегодня смотрим на звёзды? <i data-lucide="stars"></i></span>
+        <span>Встречаемся в девять!</span>
+        <b>✨</b>
+      </div>
+      <small><i data-lucide="shield-check"></i> Приватная сеть на своём сервере</small>
+    </section>
+    <section class="access">
+      <div class="brand"><i data-lucide="orbit"></i>Сфера</div>
+      <div id="authBox"></div>
     </section>
   </main>
-
-  <main id="app" class="app-shell hidden">
-    <aside class="sidebar">
-      <header class="sidebar-header">
-        <button class="icon-button" onclick="logout()" title="Выйти">⎋</button>
-        <button class="icon-button" onclick="toggleTheme()" title="Тема">◐</button>
-        <div>
-          <strong>Social Network</strong>
-          <span id="me" class="muted"></span>
-        </div>
-      </header>
-
-      <div class="search-wrap">
-        <span>🔎</span>
-        <input id="search" oninput="findUsers()" placeholder="Поиск людей" />
-      </div>
-      <div id="users" class="people-list"></div>
-      <h3 class="side-title">👥 Контакты</h3>
-      <div id="contacts" class="people-list"></div>
-
-      <nav class="tabs">
-        <button class="active" onclick="showSection('chatsPanel')">💬 Чаты</button>
-        <button onclick="showSection('channelsPanel')">📣 Каналы</button>
-        <button onclick="showSection('adminPanel')">🛡️ Модерация</button>
-      </nav>
-
-      <section id="chatsPanel" class="panel-section">
-        <div class="composer-card">
-          <input id="chatTitle" placeholder="Название чата" />
-          <input id="chatMembers" placeholder="ID участников через запятую" />
-          <button onclick="createChat()">+ Новый чат</button>
-        </div>
-        <div id="chats" class="list"></div>
-      </section>
-
-      <section id="channelsPanel" class="panel-section hidden">
-        <div class="composer-card">
-          <input id="channelTitle" placeholder="Название канала" />
-          <input id="channelDesc" placeholder="Описание канала" />
-          <button onclick="createChannel()">+ Новый канал</button>
-        </div>
-        <div id="channels" class="list"></div>
-      </section>
-
-      <section id="adminPanel" class="panel-section hidden">
-        <div class="composer-card">
-          <select id="targetType"><option>message</option><option>post</option><option>user</option></select>
-          <input id="targetId" placeholder="ID объекта" />
-          <input id="reason" placeholder="Причина жалобы" />
-          <button onclick="report()">🚨 Отправить жалобу</button>
-          <button class="secondary" onclick="loadAdmin()">👑 Админ-панель</button>
-        </div>
-      </section>
-    </aside>
-
-    <section class="chat-view">
-      <header class="chat-topbar">
-        <div class="avatar gradient">SN</div>
-        <div>
-          <h2 id="activeTitle">Выберите чат или канал</h2>
-          <p id="activeSubtitle" class="muted">Сообщения, публикации и вложения появятся здесь</p>
-        </div>
-      </header>
-      <div id="messages" class="message-feed empty-state">
-        <div>✨ Начните общение: создайте чат или откройте канал.</div>
-      </div>
-      <div id="posts" class="message-feed hidden"></div>
-      <footer id="messageComposer" class="message-composer">
-        <div id="replyPreview" class="reply-preview hidden"></div>
-        <input id="messageText" placeholder="Напишите сообщение…" />
-        <input id="messageFile" placeholder="URL вложения" />
-        <button onclick="sendMessage()">➤</button>
-      </footer>
-      <footer id="postComposer" class="message-composer hidden">
-        <textarea id="postText" placeholder="Текст публикации…"></textarea>
-        <input id="postFile" placeholder="URL вложения" />
-        <button onclick="createPost()">Опубликовать</button>
-      </footer>
+  <main id="app" hidden>
+    <nav id="rail" aria-label="Меню"></nav>
+    <section id="sidebar">
+      <header id="listHeading"></header>
+      <label class="search"><i data-lucide="search"></i><input id="query" type="search" placeholder="Поиск чатов и людей" autocomplete="off"></label>
+      <div id="directory"></div>
     </section>
-
-    <aside class="profile-panel">
-      <section class="profile-card glass">
-        <div class="avatar big gradient">ME</div>
-        <h2 id="profileName">Профиль</h2>
-        <p id="profileMeta" class="muted"></p>
-        <textarea id="bio" placeholder="Расскажите о себе"></textarea>
-        <button onclick="saveProfile()">Сохранить профиль</button>
-      </section>
-      <section class="notifications-card">
-        <h3>🔔 Уведомления</h3>
-        <div id="notifications"></div>
-      </section>
-      <section class="notifications-card">
-        <h3>🛡️ Admin output</h3>
-        <pre id="admin"></pre>
-      </section>
-    </aside>
+    <section id="conversation">
+      <header id="header"></header>
+      <div id="tools"></div>
+      <div id="feed" tabindex="0"></div>
+      <div id="editor" hidden>
+        <div id="context"></div>
+        <form id="send">
+          <button type="button" class="icon" data-a="attach" title="Прикрепить файл"><i data-lucide="paperclip"></i></button>
+          <input id="file" type="file" hidden>
+          <textarea id="draft" rows="1" maxlength="4000" placeholder="Написать сообщение…" aria-label="Сообщение"></textarea>
+          <button type="button" class="icon" data-a="stickers" title="Стикеры и GIF"><i data-lucide="smile"></i></button>
+          <button type="button" class="icon" id="mic" data-a="voice" title="Голосовое сообщение"><i data-lucide="mic"></i></button>
+          <button class="primary icon" title="Отправить"><i data-lucide="send-horizontal"></i></button>
+        </form>
+      </div>
+    </section>
+    <aside id="details" hidden></aside>
   </main>
-  <script src="/app.js"></script>
+  <dialog id="modal" aria-labelledby="modalTitle"></dialog>
+  <div id="toast" role="status" hidden></div>
 </body>
 </html>

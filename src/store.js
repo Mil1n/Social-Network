@@ -1,48 +1,261 @@
-import { randomUUID, createHash } from 'node:crypto';
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
-import { dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { Database } from './database.js';
+import { auth, check, code, day, digest, now, required } from './auth.js';
+import { messaging } from './messaging.js';
+import { media } from './media.js';
 
-export const createEmptyDb = () => ({ users: [], sessions: [], chats: [], messages: [], channels: [], posts: [], contacts: [], reports: [], blocks: [], notifications: [], auditLogs: [] });
-const hash = value => createHash('sha256').update(value).digest('hex');
-const publicUser = u => u && ({ id: u.id, username: u.username, displayName: u.displayName, bio: u.bio, role: u.role, createdAt: u.createdAt });
-const sameMembers = (a, b) => a.length === b.length && a.every(id => b.includes(id));
+const modes = ['all', 'contacts', 'none'];
+const palette = value => /^#[0-9a-f]{6}$/i.test(value) ? value : '#5c52dd';
 
-export class Store {
-  constructor(file) { this.file = file; this.db = createEmptyDb(); }
-  async load() { try { this.db = { ...createEmptyDb(), ...JSON.parse(await readFile(this.file, 'utf8')) }; } catch { await this.save(); } }
-  async save() { await mkdir(dirname(this.file), { recursive: true }); await writeFile(this.file, JSON.stringify(this.db, null, 2)); }
-  async register({ username, password, displayName }) {
-    username = String(username || '').trim().toLowerCase();
-    if (!/^[a-z0-9_]{3,24}$/.test(username)) throw new Error('Username must be 3-24 chars: a-z, 0-9 or _.');
-    if (String(password || '').length < 8) throw new Error('Password must contain at least 8 characters.');
-    if (this.db.users.some(u => u.username === username)) throw new Error('Username already exists.');
-    const user = { id: randomUUID(), username, displayName: displayName || username, bio: '', passwordHash: hash(password), role: this.db.users.length ? 'user' : 'admin', createdAt: new Date().toISOString() };
-    this.db.users.push(user); this.audit(user.id, 'register', { username }); await this.save(); return publicUser(user);
+export class Store extends Database {
+  online = new Set();
+  pendingOtp = new Map();
+
+  allowed(viewer, target, rule) {
+    if (viewer === target) return true;
+    if (this.blocked(viewer, target)) return false;
+    if (!rule || rule === 'all') return true;
+    return rule === 'contacts' && this.contact(viewer, target)?.status === 'accepted';
   }
-  async login({ username, password }) { const u = this.db.users.find(x => x.username === String(username || '').toLowerCase() && x.passwordHash === hash(password || '')); if (!u) throw new Error('Invalid username or password.'); const token = randomUUID(); this.db.sessions.push({ token, userId: u.id, createdAt: new Date().toISOString() }); await this.save(); return { token, user: publicUser(u) }; }
-  async logout(token) { this.db.sessions = this.db.sessions.filter(s => s.token !== token); await this.save(); return { ok: true }; }
-  userByToken(token) { const s = this.db.sessions.find(x => x.token === token); return publicUser(this.db.users.find(u => u.id === s?.userId)); }
-  async updateProfile(userId, patch) { const u = this.db.users.find(x => x.id === userId); u.displayName = String(patch.displayName || u.displayName).slice(0,60); u.bio = String(patch.bio || '').slice(0,240); await this.save(); return publicUser(u); }
-  searchUsers(q='') { q = q.toLowerCase(); return this.db.users.filter(u => u.username.includes(q) || u.displayName.toLowerCase().includes(q)).slice(0,20).map(publicUser); }
-  async createChat(userId, { title, memberIds=[], type='group' }) { const chat = { id: randomUUID(), type, title: title || 'New chat', memberIds: [...new Set([userId, ...memberIds])], createdBy: userId, createdAt: new Date().toISOString(), lastReadBy: { [userId]: new Date().toISOString() } }; this.db.chats.push(chat); await this.save(); return chat; }
-  async directChat(userId, targetUserId) { const target = this.db.users.find(u => u.id === targetUserId); if (!target || target.id === userId) throw new Error('User not found.'); const members = [userId, targetUserId]; const existing = this.db.chats.find(c => c.type === 'direct' && sameMembers(c.memberIds, members)); if (existing) return existing; return this.createChat(userId, { title: target.displayName, memberIds: [targetUserId], type: 'direct' }); }
-  async requestContact(userId, targetUserId) { if (userId === targetUserId) throw new Error('Cannot add yourself.'); if (!this.db.users.some(u => u.id === targetUserId)) throw new Error('User not found.'); const existing = this.db.contacts.find(c => sameMembers([c.requesterId, c.addresseeId], [userId, targetUserId])); if (existing) return existing; const c = { id: randomUUID(), requesterId: userId, addresseeId: targetUserId, status: 'pending', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() }; this.db.contacts.push(c); this.notify(targetUserId, 'contact', 'Новый запрос в контакты'); await this.save(); return c; }
-  async respondContact(userId, contactId, status) { if (!['accepted','rejected'].includes(status)) throw new Error('Invalid contact status.'); const c = this.db.contacts.find(x => x.id === contactId && x.addresseeId === userId); if (!c) throw new Error('Contact request not found.'); c.status = status; c.updatedAt = new Date().toISOString(); this.notify(c.requesterId, 'contact', `Запрос в контакты: ${status}`); await this.save(); return c; }
-  contacts(userId) { return this.db.contacts.filter(c => c.requesterId === userId || c.addresseeId === userId).map(c => ({ ...c, user: publicUser(this.db.users.find(u => u.id === (c.requesterId === userId ? c.addresseeId : c.requesterId))) })); }
-  chats(userId) { return this.db.chats.filter(c => c.memberIds.includes(userId)).map(c => ({ ...c, unreadCount: this.db.messages.filter(m => m.chatId === c.id && m.authorId !== userId && !m.deletedAt && new Date(m.createdAt) > new Date(c.lastReadBy?.[userId] || 0)).length })); }
-  async sendMessage(userId, chatId, { text, attachmentUrl='', replyToId='' }) { const c = this.db.chats.find(x => x.id === chatId && x.memberIds.includes(userId)); if (!c) throw new Error('Chat not found.'); const m = { id: randomUUID(), chatId, authorId: userId, text: String(text||'').slice(0,4000), attachmentUrl: String(attachmentUrl||''), replyToId: replyToId || '', reactions: {}, readBy: [userId], createdAt: new Date().toISOString(), editedAt: '', deletedAt: '' }; this.db.messages.push(m); c.memberIds.filter(id=>id!==userId).forEach(id=>this.notify(id,'message',`${c.title}: ${m.text.slice(0,80)}`)); await this.save(); return m; }
-  async editMessage(userId, messageId, { text }) { const m = this.db.messages.find(x => x.id === messageId && x.authorId === userId && !x.deletedAt); if (!m) throw new Error('Message not found or not editable.'); m.text = String(text || '').slice(0,4000); m.editedAt = new Date().toISOString(); await this.save(); return m; }
-  async deleteMessage(userId, messageId) { const m = this.db.messages.find(x => x.id === messageId && x.authorId === userId && !x.deletedAt); if (!m) throw new Error('Message not found or not deletable.'); m.deletedAt = new Date().toISOString(); m.text = 'Сообщение удалено'; m.attachmentUrl = ''; await this.save(); return m; }
-  async reactToMessage(userId, messageId, { emoji }) { const allowed = ['👍','❤️','😂','🔥','👀']; if (!allowed.includes(emoji)) throw new Error('Unsupported reaction.'); const m = this.db.messages.find(x => x.id === messageId && !x.deletedAt); if (!m) throw new Error('Message not found.'); m.reactions ||= {}; m.reactions[emoji] ||= []; m.reactions[emoji] = m.reactions[emoji].includes(userId) ? m.reactions[emoji].filter(id => id !== userId) : [...m.reactions[emoji], userId]; await this.save(); return m; }
-  messages(userId, chatId) { const c = this.db.chats.find(x => x.id === chatId && x.memberIds.includes(userId)); if (!c) throw new Error('Chat not found.'); c.lastReadBy ||= {}; c.lastReadBy[userId] = new Date().toISOString(); return this.db.messages.filter(m => m.chatId === chatId); }
-  async createChannel(userId, { title, description='' }) { const ch = { id: randomUUID(), title, description, ownerId: userId, subscriberIds: [userId], createdAt: new Date().toISOString() }; this.db.channels.push(ch); await this.save(); return ch; }
-  channels() { return this.db.channels; }
-  async subscribe(userId, channelId) { const ch = this.db.channels.find(c=>c.id===channelId); if (!ch) throw new Error('Channel not found.'); if (!ch.subscriberIds.includes(userId)) ch.subscriberIds.push(userId); await this.save(); return ch; }
-  async createPost(userId, channelId, { text, attachmentUrl='' }) { const ch = this.db.channels.find(c=>c.id===channelId && c.ownerId===userId); if (!ch) throw new Error('Only channel owner can post.'); const p = { id: randomUUID(), channelId, authorId: userId, text: String(text||'').slice(0,8000), attachmentUrl, reactions: {}, createdAt: new Date().toISOString() }; this.db.posts.push(p); ch.subscriberIds.filter(id=>id!==userId).forEach(id=>this.notify(id,'post',`${ch.title}: ${p.text.slice(0,80)}`)); await this.save(); return p; }
-  posts(channelId) { return this.db.posts.filter(p=>p.channelId===channelId); }
-  async report(userId, targetType, targetId, reason) { const r = { id: randomUUID(), reporterId: userId, targetType, targetId, reason: String(reason||'').slice(0,500), status: 'open', createdAt: new Date().toISOString() }; this.db.reports.push(r); this.audit(userId,'report',r); await this.save(); return r; }
-  admin(userId) { if (this.db.users.find(u=>u.id===userId)?.role !== 'admin') throw new Error('Admin only.'); return { users: this.db.users.map(publicUser), reports: this.db.reports, auditLogs: this.db.auditLogs }; }
-  notify(userId,type,text){ this.db.notifications.push({ id: randomUUID(), userId, type, text, read:false, createdAt:new Date().toISOString() }); }
-  notifications(userId){ return this.db.notifications.filter(n=>n.userId===userId).slice(-50).reverse(); }
-  audit(userId, action, meta){ this.db.auditLogs.push({ id: randomUUID(), userId, action, meta, createdAt:new Date().toISOString() }); }
+
+  blocked(a, b) {
+    return !!this.get('SELECT 1 FROM blocks WHERE (userId=? AND targetId=?) OR (userId=? AND targetId=?)', a,b,b,a);
+  }
+
+  contact(a, b) {
+    return this.get(`SELECT * FROM contacts WHERE (requesterId=? AND addresseeId=?)
+      OR (requesterId=? AND addresseeId=?)`, a,b,b,a);
+  }
+
+  canWrite(from, to) {
+    const row = this.get('SELECT profile FROM users WHERE id=? AND suspended=0', to);
+    return row && this.allowed(from, to, JSON.parse(row.profile).messages);
+  }
+
+  person(viewer, id) {
+    const u = this.get('SELECT * FROM users WHERE id=?', id);
+    if (!u) return;
+    const p = JSON.parse(u.profile);
+    const own = viewer === id;
+    const visible = this.allowed(viewer, id, p.visibility);
+    const active = this.allowed(viewer, id, p.activity);
+    const result = {
+      id, username: u.username, displayName: u.displayName, role: u.role,
+      canWrite: !!this.canWrite(viewer,id), visible
+    };
+    if (visible) {
+      const badges = [];
+      if (u.role === 'admin') badges.push('Основатель');
+      if (this.get('SELECT 1 FROM messages WHERE authorId=? AND deletedAt IS NULL LIMIT 1', id)) badges.push('Первое слово');
+      if (this.get('SELECT 1 FROM posts WHERE authorId=? LIMIT 1', id)) badges.push('Автор');
+      if (this.get('SELECT 1 FROM spaces WHERE ownerId=?', id)) badges.push('Организатор');
+      Object.assign(result, {
+        bio: p.bio || '', avatar: p.avatar, cover: p.cover, music: p.music,
+        color: p.color, layout: p.layout, mood: p.moodUntil > Date.now() ? p.mood : '',
+        badges, createdAt: u.createdAt
+      });
+    }
+    if (active) Object.assign(result, { online: this.online.has(id), lastSeen: u.lastSeen });
+    if (own) Object.assign(result, {
+      twoFactor: !!u.otpSecret, visibility: p.visibility || 'all',
+      activity: p.activity || 'all', messages: p.messages || 'all'
+    });
+    return result;
+  }
+
+  searchUsers(q = '', viewer) {
+    const query = q.toLowerCase();
+    return this.all('SELECT id,username,displayName FROM users WHERE suspended=0')
+      .filter(u => (u.username + ' ' + u.displayName).toLowerCase().includes(query))
+      .map(u => this.person(viewer, u.id));
+  }
+
+  updateProfile(id, patch) {
+    const p = JSON.parse(this.get('SELECT profile FROM users WHERE id=?', id).profile);
+    for (const key of ['visibility','activity','messages']) {
+      if (key in patch) {
+        check(modes.includes(patch[key]), 'Неверная настройка приватности');
+        p[key] = patch[key];
+      }
+    }
+    for (const key of ['avatar','cover','music']) {
+      if (key in patch) {
+        if (patch[key]) this.ownFile(id, patch[key], key === 'music' ? /^audio\// : /^image\//);
+        p[key] = patch[key] || '';
+      }
+    }
+    if ('bio' in patch) p.bio = String(patch.bio).slice(0, 240);
+    if ('mood' in patch && (p.mood !== patch.mood || p.moodUntil <= Date.now())) {
+      p.mood = String(patch.mood).slice(0,60);
+      p.moodUntil = Date.now() + day;
+    }
+    if ('color' in patch) p.color = palette(patch.color);
+    if ('layout' in patch) p.layout = patch.layout === 'music' ? 'music' : 'bio';
+    this.run('UPDATE users SET displayName=coalesce(?,displayName),profile=? WHERE id=?',
+      'displayName' in patch ? required(patch.displayName, 60) : null, JSON.stringify(p), id);
+    return this.person(id,id);
+  }
+
+  block(id, targetId, blocked) {
+    check(id !== targetId && this.get('SELECT 1 FROM users WHERE id=?', targetId), 'Пользователь не найден');
+    if (blocked) {
+      this.run('INSERT OR IGNORE INTO blocks VALUES(?,?)', id, targetId);
+      const contact = this.contact(id,targetId);
+      if (contact) this.run('DELETE FROM contacts WHERE id=?', contact.id);
+    } else this.run('DELETE FROM blocks WHERE userId=? AND targetId=?', id, targetId);
+    return { ok: true };
+  }
+
+  requestContact(id, target) {
+    check(target !== id && this.get('SELECT 1 FROM users WHERE id=? AND suspended=0', target)
+      && !this.blocked(id,target), 'Запрос недоступен');
+    const old = this.contact(id,target);
+    if (old && old.status !== 'rejected') return old;
+    if (old) this.run('DELETE FROM contacts WHERE id=?', old.id);
+    this.run('INSERT INTO contacts VALUES(?,?,?,?,?)', randomUUID(), id, target, 'pending', now());
+    this.notify(target, 'contact', 'Новый запрос в контакты');
+    return this.contact(id,target);
+  }
+
+  respondContact(id, contactId, status) {
+    const c = this.get("SELECT * FROM contacts WHERE id=? AND addresseeId=? AND status='pending'", contactId, id);
+    check(c && ['accepted','rejected'].includes(status), 'Запрос не найден');
+    this.run('UPDATE contacts SET status=? WHERE id=?', status, contactId);
+    this.notify(c.requesterId, 'contact', status === 'accepted' ? 'Запрос в контакты принят' : 'Запрос отклонён');
+    return { ...c, status };
+  }
+
+  contacts(id) {
+    return this.all("SELECT * FROM contacts WHERE (requesterId=? OR addresseeId=?) AND status!='rejected'", id,id)
+      .map(c => ({ ...c, user: this.person(id, c.requesterId === id ? c.addresseeId : c.requesterId) }));
+  }
+
+  createSpace(userId, { title, color }) {
+    const id = randomUUID();
+    this.run('INSERT INTO spaces VALUES(?,?,?,?)', id, userId, required(title), palette(color));
+    this.run('INSERT INTO spaceMembers VALUES(?,?)', id,userId);
+    this.createChat(userId, { title: 'Общий чат', spaceId: id });
+    return this.get('SELECT * FROM spaces WHERE id=?', id);
+  }
+
+  spaces(id) {
+    return this.all('SELECT * FROM spaces WHERE id IN (SELECT spaceId FROM spaceMembers WHERE userId=?)', id)
+      .map(s => ({ ...s, memberIds: this.spaceMembers(s.id) }));
+  }
+
+  spaceMembers(id) {
+    return this.all('SELECT userId FROM spaceMembers WHERE spaceId=?', id).map(row => row.userId);
+  }
+
+  makeInvite(id, { kind, targetId, hours = 24 }) {
+    if (kind === 'register') this.requireAdmin(id);
+    else if (kind === 'chat') check(this.get("SELECT 1 FROM chats WHERE id=? AND createdBy=? AND type='group' AND spaceId IS NULL", targetId, id));
+    else check(kind === 'space' && this.get('SELECT 1 FROM spaces WHERE id=? AND ownerId=?', targetId, id));
+    check(Number.isInteger(hours) && hours >= 1 && hours <= 168, 'Срок от 1 до 168 часов');
+    const invite = code();
+    const expiresAt = Date.now() + hours * 3600000;
+    this.run('INSERT INTO invites VALUES(?,?,?,?,?)', digest(invite), id, kind, targetId || null, expiresAt);
+    return { invite, expiresAt };
+  }
+
+  consumeInvite(invite, expected) {
+    const hash = digest(String(invite || '').trim());
+    const row = this.get('SELECT * FROM invites WHERE digest=? AND expiresAt>?', hash, Date.now());
+    check(row && (expected ? row.kind === expected : row.kind !== 'register'), 'Нужен действующий код приглашения');
+    this.run('DELETE FROM invites WHERE digest=?', hash);
+    return row;
+  }
+
+  join(id, invite) {
+    return this.transaction(() => {
+      const { kind, targetId, ownerId } = this.consumeInvite(invite);
+      check(!this.blocked(id,ownerId));
+      if (kind === 'chat') this.run('INSERT OR IGNORE INTO members(chatId,userId) VALUES(?,?)', targetId,id);
+      else {
+        this.run('INSERT OR IGNORE INTO spaceMembers VALUES(?,?)', targetId,id);
+        this.run('INSERT OR IGNORE INTO members(chatId,userId) SELECT id,? FROM chats WHERE spaceId=?', id,targetId);
+      }
+      return { kind, targetId };
+    });
+  }
+
+  report(userId, type, target, reason) {
+    check(['message','post','user'].includes(type), 'Неверный тип жалобы');
+    if (type === 'message') this.message(userId, target);
+    if (type === 'post') {
+      const post = this.get('SELECT channelId FROM posts WHERE id=?', target);
+      check(post && this.channel(userId,post.channelId));
+    }
+    if (type === 'user') check(this.get('SELECT 1 FROM users WHERE id=?', target));
+    const id = randomUUID();
+    this.run('INSERT INTO reports VALUES(?,?,?,?,?,?,?)', id,userId,type,target,required(reason,500),'open',now());
+    this.audit(userId,'Жалоба');
+    return this.get('SELECT * FROM reports WHERE id=?', id);
+  }
+
+  requireAdmin(id) {
+    check(this.get("SELECT 1 FROM users WHERE id=? AND role='admin' AND suspended=0", id), 'Только для администратора', 403);
+  }
+
+  admin(id) {
+    this.requireAdmin(id);
+    const reports = this.all('SELECT * FROM reports ORDER BY createdAt DESC').map(r => {
+      const content = r.targetType === 'message' ? this.get('SELECT text,authorId FROM messages WHERE id=?', r.targetId)
+        : r.targetType === 'post' ? this.get('SELECT text,authorId FROM posts WHERE id=?', r.targetId) : null;
+      return { ...r, ...content };
+    });
+    return {
+      users: this.all('SELECT id,username,displayName,role,suspended FROM users'),
+      reports, auditLogs: this.all('SELECT * FROM auditLogs ORDER BY rowid DESC LIMIT 50'),
+      inviteOnly: this.inviteOnly(), forced: process.env.INVITE_ONLY === '1'
+    };
+  }
+
+  moderate(id, { action, targetId, value }) {
+    this.requireAdmin(id);
+    if (action === 'registration') {
+      this.run("INSERT OR REPLACE INTO settings VALUES ('inviteOnly',?)", value ? '1' : '0');
+    } else if (action === 'resolve') {
+      check(this.run("UPDATE reports SET status='resolved' WHERE id=?", targetId).changes);
+    } else {
+      check(action === 'suspend' && this.run("UPDATE users SET suspended=? WHERE id=? AND role!='admin'", Number(!!value), targetId).changes);
+      if (value) this.run('DELETE FROM sessions WHERE userId=?', targetId);
+    }
+    this.audit(id, { registration: 'Изменены правила регистрации', resolve: 'Жалоба закрыта',
+      suspend: value ? 'Аккаунт заблокирован' : 'Доступ восстановлен' }[action]);
+    return this.admin(id);
+  }
+
+  audit(userId, action) {
+    this.run('INSERT INTO auditLogs VALUES(?,?,?,?)', randomUUID(), userId, action, now());
+  }
+
+  notify(id, type, text) {
+    this.run('INSERT INTO notifications VALUES(?,?,?,?,?,0)', randomUUID(),id,type,text,now());
+  }
+
+  notifications(id) {
+    return this.all('SELECT * FROM notifications WHERE userId=? ORDER BY rowid DESC LIMIT 50',id);
+  }
+
+  state(id) {
+    return {
+      me: this.person(id,id), people: this.searchUsers('', id), contacts: this.contacts(id),
+      blocked: this.all('SELECT targetId FROM blocks WHERE userId=?', id).map(r => r.targetId),
+      spaces: this.spaces(id), chats: this.chats(id), channels: this.channels(id),
+      stories: this.stories(id), notifications: this.notifications(id)
+    };
+  }
+
+  cleanup() {
+    this.run('DELETE FROM sessions WHERE expiresAt<=?', Date.now());
+    this.run('DELETE FROM invites WHERE expiresAt<=?', Date.now());
+    this.run('DELETE FROM stories WHERE expiresAt<=?', Date.now());
+    this.run(`DELETE FROM files WHERE createdAt<? AND NOT EXISTS(SELECT 1 FROM messages WHERE fileId=files.id)
+      AND NOT EXISTS(SELECT 1 FROM posts WHERE fileId=files.id) AND NOT EXISTS(SELECT 1 FROM stories WHERE fileId=files.id)
+      AND NOT EXISTS(SELECT 1 FROM users WHERE instr(profile,files.id)>0)`, Date.now()-day);
+    for (const [id, entry] of this.pendingOtp) if (entry.until <= Date.now()) this.pendingOtp.delete(id);
+  }
 }
+
+Object.assign(Store.prototype, auth, messaging, media);
