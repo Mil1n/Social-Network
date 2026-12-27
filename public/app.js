@@ -1,6 +1,7 @@
 import { $, esc, icons, btn, action, field, modal, close, toast, date, time, fileUrl, api, upload } from './ui.js';
 import { state, current, space, person, isChannel, profile, renderRail, renderDirectory, renderConversation, renderContext } from './views.js';
 import * as dialogs from './dialogs.js';
+import { conversationText } from './export.js';
 
 let socket, retry, typingTimer, refreshTimer;
 let version = 0;
@@ -286,6 +287,18 @@ async function onAction(a,id) {
       field('text','Подпись','','maxlength="160"') + '<small>До 12 МБ. Видимость как у профиля.</small>','story','Опубликовать');
     case 'story': return dialogs.story(key,Number(extra || 0));
     case 'search': return modal('Поиск в переписке',field('q','Текст сообщения или имя файла',state.search,'autofocus'),'search','Найти');
+    case 'export-chat': {
+      const room = current();
+      if (!room || !confirm('Скачать текст открытой переписки? Файл останется на вашем устройстве.')) return;
+      const text = conversationText(room.title,state.thread,id => person(id).displayName);
+      const url = URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = (room.title.replace(/[^\p{L}\p{N} _-]/gu,'_').slice(0,80) || 'conversation') + '.txt';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url),1000);
+      return toast('Переписка сохранена');
+    }
     case 'clear-search': state.search = ''; return render(true);
     case 'jump':
       state.search = '';

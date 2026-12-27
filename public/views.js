@@ -219,7 +219,7 @@ export function renderConversation(scroll = false) {
     <button class="who" data-a="details">${roomAvatar(c,'medium')}
       <span><strong>${esc(c.title)}</strong><small id="status">${esc(state.typing || info)}</small></span></button>
     ${channel && !c.subscriberIds.includes(state.me.id) ? btn('subscribe','plus','Подписаться',c.id,'soft') : ''}
-    ${btn('search','search','Поиск в переписке')}${btn('details','panel-right','Подробнее')}`);
+    ${btn('search','search','Поиск в переписке')}${btn('export-chat','download','Скачать переписку')}${btn('details','panel-right','Подробнее')}`);
   const lookup = new Map(state.thread.map(m => [m.id,m]));
   const pin = lookup.get(c.pinnedId);
   setHtml('tools', (pin ? `<div class="pinned">${icon('pin')}${quote(pin)}</div>` : '') +
