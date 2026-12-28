@@ -4,14 +4,15 @@
     "start:local": "node src/server.js --host 127.0.0.1",
     "start:lan": "node src/server.js --host 0.0.0.0",
     "test": "node --test",
-    "test:browser": "node scripts/browser.js"
+    "test:browser": "node scripts/browser.js",
+    "test:connect": "node scripts/browser-connect.js"
   },
   "engines": {
     "node": ">=24.8.0"
   },
   "type": "module",
-  "name": "private-social-network",
-  "version": "2.0.0",
+  "name": "mil1n-connect",
+  "version": "3.0.0",
   "dependencies": {
     "@fontsource-variable/manrope": "^5.3.2",
     "lucide": "^1.94.0",

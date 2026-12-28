@@ -49,6 +49,7 @@ export function settings() {
     action('edit-profile','user-round','Редактировать профиль') +
     action('appearance','palette','Внешний вид') +
     action('privacy','lock','Приватность и блокировки') +
+    action('connect','shield-check','Центр приватности','privacy') +
     action('sessions','monitor-smartphone','Активные сеансы') +
     action('two-factor','shield-check','Двухфакторный вход' + (state.me.twoFactor ? ' · вкл.' : '')) +
     (state.me.role === 'admin' ? action('admin','shield','Управление сетью') : '') +

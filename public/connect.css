@@ -1,0 +1,26 @@
+.brand img {width:35px;height:35px;flex-shrink:0}
+.logo img {width:42px;height:42px}
+.start .logo img {width:56px;height:56px}
+#modal:has(#connect-hub) {width:min(94vw,980px);max-height:92dvh}
+#connect-hub {display:grid;gap:14px;min-width:0}
+.connect-banner {display:flex;align-items:center;gap:15px;padding:20px;border-radius:20px;background:linear-gradient(125deg,#4532a9,#6155e9 63%,#367d92);color:white;box-shadow:0 12px 32px rgb(68 46 165 / 14%)}
+.connect-banner img {width:58px;height:58px;flex-shrink:0}
+.connect-banner small {color:#dcf7ed;font-size:10px;font-weight:800;letter-spacing:.13em}
+.connect-banner p {font-size:13px;color:#f0f3ff;margin:3px 0 0!important}
+.connect-banner h2 {font-size:clamp(20px,3vw,30px)!important;margin:4px 0}
+.connect-tabs {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.connect-tab {justify-content:flex-start;text-align:left;min-width:0;gap:9px;padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--sub);overflow-wrap:anywhere}
+.connect-tab-icon {font-size:20px;flex-shrink:0}
+.connect-tab-label {min-width:0}
+.connect-tab-label strong {display:block;font-size:13px}
+.connect-tab-label small {font-size:11px}
+.connect-tab[aria-pressed=true]{color:var(--title);background:var(--soft);border-color:var(--title)}
+.connect-panel {min-width:0;overflow-wrap:anywhere}
+.connect-panel input,.connect-panel select,.connect-panel textarea {max-width:100%;min-width:0}
+.connect-panel button:disabled {opacity:.55;cursor:not-allowed;transform:none}
+.connect-heading-actions {display:flex;align-items:center;gap:5px;flex:none}
+.connect-chat-pin svg {width:13px;height:13px;color:var(--title)}
+.connect-community-tools {display:flex;gap:6px;flex-wrap:wrap;padding:6px 12px}
+#rail .connect-nav {background:var(--soft);color:var(--title)}
+@media(max-width:760px){#rail [data-a=connect]{display:none} .connect-banner{padding:13px;gap:10px}.connect-banner img{width:42px;height:42px}.connect-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.connect-tab{padding:8px 7px;gap:6px;min-height:54px}.connect-tab-icon{font-size:17px}.connect-tab-label strong{font-size:12px}.connect-tab-label small{font-size:10px}}
+@media(max-width:360px){.connect-tab-label small{display:none}.connect-tab{min-height:43px}.connect-banner p{font-size:11px}}

@@ -6,10 +6,12 @@ import { Store } from './store.js';
 import { check, sessionDays } from './auth.js';
 import { maxUpload } from './media.js';
 import { realtime } from './realtime.js';
+import { connectState, dispatchConnect } from './connect.js';
 
 const assets = {
   '/': 'public/index.html',
   '/sphere.svg': 'public/sphere.svg',
+  '/connect.svg': 'public/connect.svg',
   '/icons.js': 'node_modules/lucide/dist/umd/lucide.min.js',
   '/latin.woff2': 'node_modules/@fontsource-variable/manrope/files/manrope-latin-wght-normal.woff2',
   '/cyrillic.woff2': 'node_modules/@fontsource-variable/manrope/files/manrope-cyrillic-wght-normal.woff2'
@@ -75,7 +77,7 @@ function routes(db, session, path, query, b) {
   const [, resource, key, sub] = path.split('/');
   const table = {
     'GET/me': () => db.person(id,id),
-    'GET/state': () => db.state(id),
+    'GET/state': () => ({...db.state(id),connectFolders:connectState(db,id)}),
     'PATCH/profile': () => db.updateProfile(id,b),
     'GET/users': () => db.searchUsers(query.get('q') || '',id),
     'GET/contacts': () => db.contacts(id),
@@ -125,6 +127,7 @@ function routes(db, session, path, query, b) {
 
 export function createApp(store) {
   const limits = new Map();
+  const connectLimits = new Map();
   function throttle(ip) {
     const t = Date.now();
     const bucket = limits.get(ip);
@@ -171,6 +174,19 @@ export function createApp(store) {
     if (/^GET\/files\/[a-f0-9-]{36}$/.test(route)) return download(req,res,store.download(id,path.split('/')[2]));
     const b = await body(req);
     check(store.session(token(req)), 'Сеанс завершён', 401);
+    if (path.startsWith('/connect/')) {
+      const now=Date.now(), bucket=connectLimits.get(id);
+      if(!bucket||bucket.until<now){
+        for(const [key,value] of connectLimits)if(value.until<now)connectLimits.delete(key);
+        connectLimits.set(id,{count:1,until:now+60000});
+      }else check(++bucket.count<=180,'Слишком много запросов Connect. Подождите минуту',429);
+      const currentSession = store.session(token(req));
+      check(currentSession && currentSession.userId === id,'Сеанс завершён',401);
+      const executeConnect = () => dispatchConnect(store,id,req.method,path.slice('/connect/'.length),url.searchParams,b,currentSession);
+      const result = req.method === 'GET' ? executeConnect() : store.transaction(executeConnect);
+      if(req.method !== 'GET' && result.data?.changed !== false) publish({type:'update'},result.audience);
+      return json(res,200,result.data);
+    }
     const execute = () => routes(store,session,route,url.searchParams,b);
     // Keep multi-row mutations atomic. Join has its own transaction and 2FA awaits password verification.
     const wrap = req.method !== 'GET' && !['POST/join','POST/two-factor'].includes(route);
@@ -235,5 +251,5 @@ if (main) {
   const flag = process.argv.indexOf('--host');
   const host = (flag !== -1 && process.argv[flag+1]) || process.env.HOST || '0.0.0.0';
   const port = Number(process.env.PORT || 3000);
-  server.listen(port,host,() => console.log('Social Network · http://' + (host === '0.0.0.0' ? 'localhost' : host) + ':' + port));
+  server.listen(port,host,() => console.log('MIL1N Connect · http://' + (host === '0.0.0.0' ? 'localhost' : host) + ':' + port));
 }

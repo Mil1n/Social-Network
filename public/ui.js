@@ -28,7 +28,7 @@ export const fileUrl = id => '/api/files/' + encodeURIComponent(id);
 
 const colors = ['#596deb','#dd6982','#16a68a','#8e66dc','#e48745','#3687c4'];
 export function avatar(item, cls = '', glyph = '') {
-  const name = item?.displayName || item?.title || 'Сфера';
+  const name = item?.displayName || item?.title || 'MIL1N Connect';
   const initials = name.trim().split(/\s+/).slice(0,2).map(n => Array.from(n)[0]).join('').toUpperCase();
   const color = /^#[a-f0-9]{6}$/i.test(item?.color) ? item.color : colors[name.charCodeAt(0) % colors.length];
   const inner = item?.avatar ? `<img alt="" src="${fileUrl(item.avatar)}">` : glyph ? icon(glyph) : esc(initials);

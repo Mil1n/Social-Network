@@ -1,6 +1,7 @@
 import { DatabaseSync, backup } from 'node:sqlite';
 import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { initConnect } from './connect.js';
 
 const schema = `
 CREATE TABLE IF NOT EXISTS users (
@@ -98,6 +99,7 @@ export class Database {
     this.sql = new DatabaseSync(this.file);
     this.sql.exec('PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA busy_timeout=3000;');
     this.sql.exec(schema);
+    initConnect(this);
     if (!this.get("SELECT 1 FROM settings WHERE key='initialized'")) {
       this.transaction(() => {
         if (this.legacy && existsSync(this.legacy)) {

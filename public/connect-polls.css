@@ -1,0 +1,26 @@
+.connect-polls{display:grid;gap:12px;min-width:0;overflow-wrap:anywhere}
+.connect-polls-intro,.connect-polls-card{min-width:0;display:grid;gap:10px;padding:14px;border:1px solid var(--line,#8885);border-radius:14px;background:var(--panel,var(--card,transparent))}
+.connect-polls-intro{background:color-mix(in srgb,var(--accent,#6254d9) 9%,transparent)}
+.connect-polls-intro small{font-weight:800;letter-spacing:.1em;color:var(--accent,#6254d9)}
+.connect-polls-intro h3{font-size:clamp(1.2rem,4vw,1.7rem);margin:0}
+.connect-polls-intro p,.connect-polls-card p,.connect-polls-status{margin:0;font-size:.86rem}
+.connect-polls-muted,.connect-polls-status{color:var(--muted,var(--sub,#777));font-size:.82rem}
+.connect-polls-toolbar,.connect-polls-actions{display:flex;align-items:end;gap:8px;flex-wrap:wrap;min-width:0}
+.connect-polls-toolbar label{flex:1;min-width:0}
+.connect-polls-label{display:grid;gap:4px;min-width:0;font-size:.78rem}
+.connect-polls input,.connect-polls select{width:100%;min-width:0;max-width:100%;min-height:42px}
+.connect-polls-fields,.connect-polls-list{display:grid;gap:8px;min-width:0}
+.connect-polls-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+.connect-polls-button{display:inline-flex;justify-content:center;align-items:center;min-height:40px;padding:8px 12px;border:1px solid var(--line,#8885);border-radius:9px;font-weight:650;font-size:.85rem;white-space:normal;text-align:center;background:color-mix(in srgb,var(--accent,#6254d9) 9%,transparent)}
+.connect-polls-button:hover:not(:disabled){background:color-mix(in srgb,var(--accent,#6254d9) 18%,transparent)}
+.connect-polls-button:disabled{opacity:.55;cursor:default}
+.connect-polls-primary{background:var(--accent,#6254d9);color:#fff;border-color:transparent}
+.connect-polls-card h3{margin:0;line-height:1.35}
+.connect-polls-pill{justify-self:start;padding:4px 8px;border-radius:20px;background:color-mix(in srgb,var(--accent,#6254d9) 12%,transparent);color:var(--accent,#6254d9);font-size:.75rem;font-weight:700}
+.connect-polls-option{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 9px;padding:10px;border:1px solid var(--line,#8885);border-radius:10px}
+.connect-polls-option-text{display:flex;flex-wrap:wrap;gap:6px;justify-content:space-between;font-size:.86rem;align-items:center;min-width:0}
+.connect-polls-option-text span{font-size:.75rem;color:var(--muted,var(--sub,#777))}
+.connect-polls-option progress{grid-column:1;display:block;width:100%;height:7px;align-self:start;accent-color:var(--accent,#6254d9)}
+.connect-polls-option .connect-polls-button{grid-column:2;grid-row:1/3;align-self:center}
+.connect-polls-empty{padding:18px;text-align:center;border:1px dashed var(--line,#8885);border-radius:12px}
+@media(max-width:450px){.connect-polls-fields{grid-template-columns:1fr}.connect-polls-card,.connect-polls-intro{padding:11px}.connect-polls-button{padding:8px;min-height:42px}.connect-polls-option{grid-template-columns:minmax(0,1fr)}.connect-polls-option .connect-polls-button{grid-column:1;grid-row:auto}}

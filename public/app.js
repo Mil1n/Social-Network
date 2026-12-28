@@ -2,6 +2,7 @@ import { $, esc, icons, btn, action, field, modal, close, toast, date, time, fil
 import { state, current, space, person, isChannel, profile, renderRail, renderDirectory, renderConversation, renderContext } from './views.js';
 import * as dialogs from './dialogs.js';
 import { conversationText } from './export.js';
+import { mountConnect, disposeConnect, updateConnect } from './connect-hub.js';
 
 let socket, retry, typingTimer, refreshTimer;
 let version = 0;
@@ -31,7 +32,7 @@ function fail(error) {
     clearTimeout(refreshTimer);
     clearTimeout(typingTimer);
     version++;
-    close();
+    disposeConnect(); close();
     drafts.clear();
     delivered.clear();
     resetComposer();
@@ -71,6 +72,7 @@ async function sync(scroll = false) {
   $('auth').hidden = true;
   $('app').hidden = false;
   render(scroll);
+  updateConnect();
   acknowledge().catch(fail);
 }
 
@@ -239,6 +241,41 @@ async function onAction(a,id) {
   const [key, extra] = id.split('/');
   const message = state.thread.find(m => m.id === id);
   switch (a) {
+    case 'connect': {
+      modal('MIL1N Connect','<div id="connect-hub"></div>');
+      const userId=state.me.id;
+      const ctx={
+        state, current, userId, toast, close,
+        el(tag,className,text){const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;},
+        async api(path,data,method){
+          if(state.me?.id!==userId||$('app').hidden)throw Error('Сеанс завершён');
+          try { const result=await api(path,data,method);if(state.me?.id!==userId||$('app').hidden)throw Error('Сеанс завершён');return result; }
+          catch(error){if(error.status===401)fail(error);throw error;}
+        },
+        refresh:()=>sync(),
+        async openRoom(roomId,messageId){
+          if(state.me?.id!==userId||$('app').hidden)return;
+          const room=[...state.chats,...state.channels].find(c=>c.id===roomId);
+          if(!room){toast('Комната недоступна');return;}
+          disposeConnect();close();
+          state.tab=isChannel(room)?'channels':'chats';state.space='';
+          try {
+            await openRoom(roomId);
+            if(messageId){
+              const until=Date.now()+2000;
+              while(state.active===roomId&&Date.now()<until){
+                const message=document.getElementById('m-'+messageId);
+                if(message){message.scrollIntoView({block:'center'});break;}
+                await new Promise(resolve=>setTimeout(resolve,70));
+              }
+              if(state.active===roomId&&!document.getElementById('m-'+messageId))toast('Сообщение недоступно');
+            }
+          }catch(error){fail(error);}
+        }
+      };
+      mountConnect($('connect-hub'),ctx,id||'polls');
+      return;
+    }
     case 'login': return dialogs.auth();
     case 'register': return dialogs.auth(true);
     case 'logout': await api('logout',{}); location.reload(); return;
@@ -430,6 +467,7 @@ document.addEventListener('click',event => {
 document.addEventListener('submit',event => {
   event.preventDefault();
   const form = event.target;
+  if (form.closest('#connect-hub')) return;
   if (form.dataset.busy) return;
   form.dataset.busy = '1';
   submit(form).catch(fail).finally(() => { delete form.dataset.busy; });
@@ -461,7 +499,7 @@ $('feed').oncontextmenu = event => {
 };
 $('query').oninput = () => { renderDirectory(); icons(); };
 $('modal').addEventListener('close',() => {
-  if (!$('modal').open) $('modal').replaceChildren();
+  if (!$('modal').open) { disposeConnect(); $('modal').replaceChildren(); }
   if (state.me && !$('app').hidden) acknowledge().catch(fail);
 });
 $('modal').onclick = e => {

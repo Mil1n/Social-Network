@@ -1,0 +1,24 @@
+name: MIL1N Connect checks
+on:
+  push:
+    branches: [master]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci --ignore-scripts
+      - run: npm test
+      - run: for file in public/*.js src/*.js; do node --check "$file"; done
+      - run: npx playwright-core install --with-deps chromium
+      - name: Browser and Connect workflows
+        run: |
+          export CHROMIUM="$(node -p "require('playwright-core').chromium.executablePath()")"
+          npm run test:browser
+          npm run test:connect

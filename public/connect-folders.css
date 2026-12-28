@@ -1,0 +1,15 @@
+.cf-panel{display:grid;gap:12px;min-width:0}
+.cf-note,.cf-status{color:var(--muted);font-size:13px}
+.cf-status:empty{display:none}
+.cf-create,.cf-filters,.cf-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.cf-create input,.cf-filters input{flex:1 1 150px;min-width:0}
+.cf-panel input,.cf-panel select{font:inherit;color:var(--ink);background:var(--sub);border:1px solid var(--line);border-radius:10px;width:auto;max-width:100%;min-width:0;padding:9px;min-height:40px}
+.cf-actions button,.cf-create button{min-height:40px;white-space:normal;padding-inline:12px}
+.cf-folders,.cf-rooms{display:grid;gap:8px;min-width:0}
+.cf-folder,.cf-room{display:grid;gap:8px;border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:11px;min-width:0}
+.cf-folder strong,.cf-detail,.cf-open{overflow-wrap:anywhere;min-width:0}
+.cf-detail{display:grid;gap:4px}
+.cf-open{justify-self:start;text-align:left;color:var(--title);display:block}
+.cf-room select{flex:1 1 145px}
+@media(min-width:650px){.cf-folder{grid-template-columns:1fr auto;align-items:center}}
+@media(max-width:400px){.cf-actions button{flex:1 1 auto;padding-inline:8px}.cf-create button{width:100%}.cf-filters select{flex:1 1 100%}}

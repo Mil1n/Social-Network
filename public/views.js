@@ -17,10 +17,11 @@ const tabButton = (id,glyph) => btn('tab',glyph,tabs[id],id,'icon ' + (state.tab
 
 export function renderRail() {
   setHtml('rail',`
-    <div class="logo" title="Сфера">${icon('orbit')}</div>
+    <div class="logo" title="MIL1N Connect"><img src="/connect.svg" alt=""></div>
     ${tabButton('chats','message-circle')}${tabButton('channels','radio')}
     ${tabButton('contacts','users')}${tabButton('spaces','layers')}
     ${btn('saved','bookmark','Избранное')}
+    ${btn('connect','layout-grid','MIL1N Connect','','icon connect-nav')}
     <div class="grow"></div>
     <div class="notice">${btn('notices','bell','Уведомления')}${count(state.notifications.filter(n => !n.read).length)}</div>
     ${btn('settings','settings','Настройки')}
@@ -41,7 +42,8 @@ function row(item, text, label, badge, type = 'room', image = roomAvatar(item)) 
 function chatRow(c) {
   const who = c.last?.authorId;
   const prefix = who && mine(who) ? 'Вы: ' : who && !c.peer ? person(who).displayName + ': ' : '';
-  return row(c,prefix + preview(c.last),when(c.last?.createdAt || c.createdAt),count(c.unreadCount));
+  const pinned=state.connectFolders?.prefs?.some(p=>p.chatId===c.id&&p.pinned);
+  return row(c,prefix + preview(c.last),when(c.last?.createdAt || c.createdAt),(pinned?'<span class="connect-chat-pin" title="Закреплён">'+icon('pin')+'</span>':'')+count(c.unreadCount));
 }
 
 function channelRow(c) {
@@ -69,7 +71,12 @@ function people(query) {
 function directory() {
   const q = normalized($('query').value);
   const match = c => normalized(c.title).includes(q);
-  const chats = state.chats.filter(match);
+  const allChats = state.chats.filter(match);
+  const prefs = state.connectFolders?.prefs || [];
+  const folderList = state.connectFolders?.folders || [];
+  const pref = c => prefs.find(p=>p.chatId===c.id);
+  const chats = allChats.filter(c=>state.tab==='spaces'||!pref(c)?.archived)
+    .sort((a,b)=>Number(!!pref(b)?.pinned)-Number(!!pref(a)?.pinned));
   const channels = state.channels.filter(match);
   if (q) return chats.map(chatRow).join('') + channels.map(channelRow).join('') + '<h4>Люди</h4>' + people(q);
   if (state.tab === 'contacts') {
@@ -86,7 +93,7 @@ function directory() {
       return `<div class="space" style="--tint:${s.color}">${btn('spaces','arrow-left','Все пространства')}
         <strong>${esc(s.title)}</strong><small>${s.memberIds.length} уч.</small>
         ${mine(s.ownerId) ? btn('invite-space','ticket','Пригласить',s.id) : ''}</div>
-         ${action('space-board','calendar','Доска и события',s.id)}<h4>Чаты</h4>${chats.filter(c => c.spaceId === s.id).map(chatRow).join('')}
+         ${action('space-board','calendar','Доска и события',s.id)}${action('connect','calendar-days','Календарь пространства','calendar')}<h4>Чаты</h4>${chats.filter(c => c.spaceId === s.id).map(chatRow).join('')}
         <h4>Каналы</h4>${channels.filter(c => c.spaceId === s.id).map(channelRow).join('') || empty('Нет каналов')}
         <h4>Участники</h4>${s.memberIds.map(id => row(person(id),presence(person(id)),'','','profile',avatar(person(id)))).join('')}`;
     }
@@ -95,8 +102,11 @@ function directory() {
       empty('Создайте пространство для своей команды или войдите по приглашению'));
   }
   if (state.tab === 'channels') return channels.map(channelRow).join('') || empty('Здесь будут ваши каналы');
-  const filters = { all:'Все', unread:'Непрочитанные', groups:'Группы' };
-  const filtered = chats.filter(c => state.filter === 'all' || (state.filter === 'unread' ? c.unreadCount : c.type === 'group'));
+  const filters = { all:'Все', unread:'Непрочитанные', groups:'Группы', archive:'Архив' };
+  for (const f of folderList) filters['folder:'+f.id]=f.name;
+  if (!Object.hasOwn(filters,state.filter)) state.filter='all';
+  const filtered = (state.filter==='archive'?allChats.filter(c=>pref(c)?.archived):chats)
+    .filter(c=>state.filter==='archive'||state.filter==='all'||(state.filter==='unread'?c.unreadCount:state.filter==='groups'?c.type==='group':pref(c)?.folderId===state.filter.slice(7)));
   return stories() + `<div class="filters">${Object.entries(filters).map(([k,label]) =>
     btn('filter','',label,k,k === state.filter ? 'pill selected' : 'pill')).join('')}</div>` +
     (filtered.map(chatRow).join('') || empty(state.filter === 'all' ? 'Начните разговор с помощью кнопки «+»' : 'Здесь пока пусто'));
@@ -104,7 +114,7 @@ function directory() {
 
 export function renderDirectory() {
   setHtml('listHeading',`<div><h2>${tabs[state.tab]}</h2>${!state.connected ? '<small>Подключение…</small>' : ''}</div>
-    ${btn('new','plus','Создать','','icon primary')}`);
+    <div class="connect-heading-actions">${btn('connect','layout-grid','MIL1N Connect')}${btn('new','plus','Создать','','icon primary')}</div>`);
   const pos = $('directory').querySelector('.stories')?.scrollLeft;
   setHtml('directory',directory());
   if (pos && $('directory').querySelector('.stories')) $('directory').querySelector('.stories').scrollLeft = pos;
@@ -204,7 +214,7 @@ export function renderConversation(scroll = false) {
   if (!c) {
     setHtml('header','');
     setHtml('tools','');
-    setHtml('feed',`<div class="start"><div class="logo">${icon('orbit')}</div>
+    setHtml('feed',`<div class="start"><div class="logo"><img src="/connect.svg" alt=""></div>
       <h1>Привет, ${esc(state.me.displayName)}!</h1><p>Выберите чат или начните новый разговор.</p>
       ${btn('tab','users','Найти собеседника','contacts','primary')}
       ${btn('join','ticket','Войти по коду','','soft')}</div>`);
@@ -222,7 +232,7 @@ export function renderConversation(scroll = false) {
     ${btn('search','search','Поиск в переписке')}${btn('export-chat','download','Скачать переписку')}${btn('details','panel-right','Подробнее')}`);
   const lookup = new Map(state.thread.map(m => [m.id,m]));
   const pin = lookup.get(c.pinnedId);
-  setHtml('tools', (pin ? `<div class="pinned">${icon('pin')}${quote(pin)}</div>` : '') +
+  setHtml('tools', (c.type === 'group' ? '<div class="connect-community-tools">'+btn('connect','list-checks','Опросы','polls','pill')+'</div>' : '') + (pin ? `<div class="pinned">${icon('pin')}${quote(pin)}</div>` : '') +
     (state.search ? `<div class="pinned">Поиск «${esc(state.search)}»${btn('clear-search','x','Сбросить')}</div>` : ''));
   const list = state.thread.filter(m => normalized(m.text + ' ' + (m.file?.name || '')).includes(normalized(state.search)));
   let prev;
