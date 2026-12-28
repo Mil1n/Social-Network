@@ -208,3 +208,20 @@ test('browser API, protected media ranges, WebSocket events and logout', {timeou
   assert.equal((await fetch(root+'/api/me',{headers})).status,401);
   assert.equal(db.online.has(a),false);
 });
+
+test('private space board enforces membership and author/owner deletion, supports tasks and events',async t=>{
+  const {db,ids:[a,b,c]}=await setup(t);
+  const space=db.createSpace(a,{title:'Private'});
+  const code=db.makeInvite(a,{kind:'space',targetId:space.id}).invite;db.join(b,code);
+  const task=db.addSpaceItem(b,space.id,{kind:'task',title:'Review'});
+  const event=db.addSpaceItem(a,space.id,{kind:'event',title:'Meet',due:'2027-01-10'});
+  assert.equal(db.spaceBoard(b,space.id).length,2);
+  assert.throws(()=>db.spaceBoard(c,space.id));assert.throws(()=>db.addSpaceItem(c,space.id,{kind:'task',title:'No'}));
+  assert.throws(()=>db.updateSpaceItem(b,space.id,{itemId:event.id,operation:'delete'}));
+  db.updateSpaceItem(a,space.id,{itemId:task.id,operation:'toggle-task'});
+  db.updateSpaceItem(b,space.id,{itemId:event.id,operation:'toggle-rsvp'});
+  assert.equal(db.spaceBoard(a,space.id).find(x=>x.id===task.id).completed,true);
+  assert.equal(db.spaceBoard(b,space.id).find(x=>x.id===event.id).attending,true);
+  assert.equal(db.spaceBoard(a,space.id).find(x=>x.id===event.id).attendeeCount,1);
+  db.updateSpaceItem(a,space.id,{itemId:task.id,operation:'delete'});assert.equal(db.spaceBoard(b,space.id).length,1);
+});

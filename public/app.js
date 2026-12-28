@@ -224,6 +224,17 @@ async function send(sticker) {
   await sync(true);
 }
 
+async function showSpaceBoard(id) {
+  const room=state.spaces.find(s=>s.id===id);
+  if(!room)throw Error('Пространство недоступно');
+  const items=await api('spaces/'+id+'/board');
+  const cards=items.map(item=>'<div class="block"><strong>'+esc(item.title)+'</strong><small> · '+(item.kind==='task'?(item.completed?'Готово':'Задача'):'Событие')+' · '+esc(item.due||'Без срока')+'</small><p>'+esc(item.detail)+'</p>'+
+    action('space-board-toggle',item.kind==='task'?'check':'calendar',item.kind==='task'?(item.completed?'Вернуть в работу':'Готово'):(item.attending?'Не пойду':'Участвую')+' ('+item.attendeeCount+')',id+'/'+item.id+'/'+(item.kind==='task'?'toggle-task':'toggle-rsvp'))+
+    (item.canDelete?action('space-board-delete','trash','Удалить',id+'/'+item.id):'')+'</div>').join('');
+  modal('Доска · '+room.title,action('space-board','refresh-cw','Обновить',id)+(cards||'<p>Пока нет записей.</p>')+
+    '<form id="space-board-create" class="stack"><input type="hidden" name="spaceId" value="'+esc(id)+'"><label>Тип<select name="kind"><option value="task">Задача</option><option value="event">Событие</option></select></label>'+
+    field('title','Название','','required maxlength="100"')+field('due','Срок / дата','','type="date"')+field('detail','Описание','','maxlength="500"')+'<button class="primary">Добавить</button></form>');
+}
 async function onAction(a,id) {
   const [key, extra] = id.split('/');
   const message = state.thread.find(m => m.id === id);
@@ -247,6 +258,18 @@ async function onAction(a,id) {
     case 'saved': tab('chats'); return openRoom((await api('saved',{})).id);
     case 'space': tab('spaces'); state.space = id; return render();
     case 'spaces': return tab('spaces');
+    case 'space-board': return showSpaceBoard(id);
+    case 'space-board-toggle': {
+      const [spaceId,itemId,operation]=id.split('/');
+      await api('spaces/'+spaceId+'/board',{itemId,operation},'PATCH');
+      return showSpaceBoard(spaceId);
+    }
+    case 'space-board-delete': {
+      if(!confirm('Удалить запись?'))return;
+      const [spaceId,itemId]=id.split('/');
+      await api('spaces/'+spaceId+'/board',{itemId,operation:'delete'},'PATCH');
+      return showSpaceBoard(spaceId);
+    }
     case 'settings': return dialogs.settings();
     case 'profile': return modal('Профиль',profile(person(id)));
     case 'edit-profile': return dialogs.editProfile();
@@ -347,6 +370,9 @@ async function submit(form) {
       if (!b.spaceId) tab(channel ? 'channels' : 'chats');
       return openRoom(c.id);
     }
+    case 'space-board-create':
+      await api('spaces/'+b.spaceId+'/board',{kind:b.kind,title:b.title,due:b.due,detail:b.detail});
+      return showSpaceBoard(b.spaceId);
     case 'create-space':
       state.space = (await change('spaces',b)).id;
       state.tab = 'spaces';

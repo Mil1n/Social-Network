@@ -147,6 +147,48 @@ export class Store extends Database {
     return this.all('SELECT userId FROM spaceMembers WHERE spaceId=?', id).map(row => row.userId);
   }
 
+  requireSpaceMember(userId, spaceId) {
+    check(this.get('SELECT 1 FROM spaceMembers WHERE spaceId=? AND userId=?',spaceId,userId), 'Пространство недоступно',403);
+    return this.get('SELECT * FROM spaces WHERE id=?',spaceId);
+  }
+  spaceBoard(userId,spaceId) {
+    const space=this.requireSpaceMember(userId,spaceId);
+    return this.all('SELECT * FROM spaceItems WHERE spaceId=? ORDER BY completed,due,createdAt DESC',spaceId).map(row=>({
+      ...row,completed:!!row.completed,canDelete:row.authorId===userId||space.ownerId===userId,
+      attending:!!this.get('SELECT 1 FROM spaceRsvps WHERE itemId=? AND userId=?',row.id,userId),
+      attendeeCount:this.get('SELECT count(*) n FROM spaceRsvps WHERE itemId=?',row.id).n
+    }));
+  }
+  addSpaceItem(userId,spaceId,{kind,title,detail='',due=''}) {
+    this.requireSpaceMember(userId,spaceId);
+    check(['task','event'].includes(kind),'Выберите тип');
+    check(typeof detail==='string'&&detail.length<=500,'Описание до 500 символов');
+    check(typeof due==='string'&&(!due||(/^\d{4}-\d{2}-\d{2}$/.test(due)&&!isNaN(Date.parse(due))&&new Date(due).toISOString().slice(0,10)===due)),'Некорректная дата');
+    check(kind!=='event'||due,'Укажите дату события');
+    check(this.get('SELECT count(*) n FROM spaceItems WHERE spaceId=?',spaceId).n<300,'Доска заполнена',409);
+    const id=randomUUID();
+    this.run('INSERT INTO spaceItems(id,spaceId,authorId,kind,title,detail,due,createdAt) VALUES(?,?,?,?,?,?,?,?)',id,spaceId,userId,kind,required(title,100),detail.trim(),due,now());
+    return {id};
+  }
+  updateSpaceItem(userId,spaceId,{itemId,operation}) {
+    const space=this.requireSpaceMember(userId,spaceId);
+    const row=this.get('SELECT * FROM spaceItems WHERE id=? AND spaceId=?',itemId,spaceId);
+    check(row,'Запись не найдена',404);
+    if(operation==='delete'){
+      check(row.authorId===userId||space.ownerId===userId,'Удалить может автор или владелец',403);
+      this.run('DELETE FROM spaceItems WHERE id=?',itemId);
+    }else if(operation==='toggle-task'){
+      check(row.kind==='task','Это не задача');
+      this.run('UPDATE spaceItems SET completed=1-completed WHERE id=?',itemId);
+    }else if(operation==='toggle-rsvp'){
+      check(row.kind==='event','Это не событие');
+      const existing=this.get('SELECT 1 FROM spaceRsvps WHERE itemId=? AND userId=?',itemId,userId);
+      if(existing)this.run('DELETE FROM spaceRsvps WHERE itemId=? AND userId=?',itemId,userId);
+      else this.run('INSERT INTO spaceRsvps VALUES(?,?)',itemId,userId);
+    }else check(false,'Неизвестное действие');
+    return {ok:true};
+  }
+
   makeInvite(id, { kind, targetId, hours = 24 }) {
     if (kind === 'register') this.requireAdmin(id);
     else if (kind === 'chat') check(this.get("SELECT 1 FROM chats WHERE id=? AND createdBy=? AND type='group' AND spaceId IS NULL", targetId, id));

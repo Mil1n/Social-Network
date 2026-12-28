@@ -86,7 +86,7 @@ function directory() {
       return `<div class="space" style="--tint:${s.color}">${btn('spaces','arrow-left','Все пространства')}
         <strong>${esc(s.title)}</strong><small>${s.memberIds.length} уч.</small>
         ${mine(s.ownerId) ? btn('invite-space','ticket','Пригласить',s.id) : ''}</div>
-        <h4>Чаты</h4>${chats.filter(c => c.spaceId === s.id).map(chatRow).join('')}
+         ${action('space-board','calendar','Доска и события',s.id)}<h4>Чаты</h4>${chats.filter(c => c.spaceId === s.id).map(chatRow).join('')}
         <h4>Каналы</h4>${channels.filter(c => c.spaceId === s.id).map(channelRow).join('') || empty('Нет каналов')}
         <h4>Участники</h4>${s.memberIds.map(id => row(person(id),presence(person(id)),'','','profile',avatar(person(id)))).join('')}`;
     }

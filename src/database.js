@@ -30,6 +30,16 @@ CREATE TABLE IF NOT EXISTS spaces (
 CREATE TABLE IF NOT EXISTS spaceMembers (
   spaceId TEXT REFERENCES spaces, userId TEXT REFERENCES users, PRIMARY KEY(spaceId,userId)
 );
+CREATE TABLE IF NOT EXISTS spaceItems (
+  id TEXT PRIMARY KEY, spaceId TEXT NOT NULL REFERENCES spaces(id), authorId TEXT NOT NULL REFERENCES users(id),
+  kind TEXT NOT NULL CHECK(kind IN ('task','event')), title TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '',
+  due TEXT NOT NULL DEFAULT '', completed INTEGER NOT NULL DEFAULT 0, createdAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS spaceItemsSpace ON spaceItems(spaceId,kind,due);
+CREATE TABLE IF NOT EXISTS spaceRsvps (
+  itemId TEXT NOT NULL REFERENCES spaceItems(id) ON DELETE CASCADE,
+  userId TEXT NOT NULL REFERENCES users(id), PRIMARY KEY(itemId,userId)
+);
 CREATE TABLE IF NOT EXISTS chats (
   id TEXT PRIMARY KEY, title TEXT, type TEXT, createdBy TEXT REFERENCES users,
   createdAt TEXT, spaceId TEXT REFERENCES spaces, pinnedId TEXT

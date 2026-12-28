@@ -99,6 +99,9 @@ function routes(db, session, path, query, b) {
     'GET/channels/:id/posts': () => db.posts(key,id),
     'POST/channels/:id/posts': () => db.createPost(id,key,b),
     'POST/spaces': () => db.createSpace(id,b),
+    'GET/spaces/:id/board': () => db.spaceBoard(id,key),
+    'POST/spaces/:id/board': () => db.addSpaceItem(id,key,b),
+    'PATCH/spaces/:id/board': () => db.updateSpaceItem(id,key,b),
     'POST/invites': () => db.makeInvite(id,b),
     'POST/join': () => db.join(id,b.invite),
     'POST/stories': () => db.addStory(id,b),
@@ -181,6 +184,7 @@ export function createApp(store) {
         audience = store.chat(id,chat).memberIds;
       } else if (['notifications','sessions','two-factor','saved','reports'].includes(resource)) audience = [id];
       else if (resource === 'contacts') audience = [data.addresseeId,data.requesterId];
+      else if (resource === 'spaces' && sub === 'board') audience = store.spaceMembers(key);
       else if (resource === 'channels') {
         const channel = store.channel(id,data.channelId || data.id);
         if (channel.spaceId) audience = store.spaceMembers(channel.spaceId);
